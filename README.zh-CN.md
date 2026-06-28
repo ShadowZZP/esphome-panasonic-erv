@@ -29,6 +29,11 @@ USR)—— 本项目直接讲机器的原生协议,所以只用一块 ESP 就能
 - 🍎 **原生支持 HomeKit** —— 一个 HA package 就把它变成苹果家庭里带风速和模式的风扇。
 
 <p align="center">
+  <img src="docs/images/demo.gif" width="280" alt="在苹果家庭里控制新风">
+  <br><em>在苹果家庭里一开,墙上的原厂控制器立刻亮灯响应 —— 全程本地,不碰云端。</em>
+</p>
+
+<p align="center">
   <img src="docs/images/homekit.jpg" width="250" alt="苹果 HomeKit">
   &nbsp;&nbsp;&nbsp;
   <img src="docs/images/home-assistant.jpg" width="250" alt="Home Assistant 设备页">

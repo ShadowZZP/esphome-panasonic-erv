@@ -31,6 +31,11 @@ power / mode / fan control with nothing but the ESP.
 - 🍎 **HomeKit-ready** — one Home Assistant package turns it into an Apple Home fan with speeds and modes.
 
 <p align="center">
+  <img src="docs/images/demo.gif" width="280" alt="Controlling the ERV from Apple HomeKit">
+  <br><em>Toggle the unit in Apple Home — the OEM wall controller lights up in response. All local, no cloud.</em>
+</p>
+
+<p align="center">
   <img src="docs/images/homekit.jpg" width="250" alt="Apple HomeKit">
   &nbsp;&nbsp;&nbsp;
   <img src="docs/images/home-assistant.jpg" width="250" alt="Home Assistant device page">
