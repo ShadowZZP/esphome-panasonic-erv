@@ -63,6 +63,7 @@ at the end.
 - [How it works](#how-it-works)
 - [How it was reverse-engineered](#how-it-was-reverse-engineered)
 - [State sync and efficiency](#state-sync-and-efficiency)
+- [Contributing and feedback](#contributing-and-feedback)
 - [Credits](#credits)
 - [License](#license)
 
@@ -295,6 +296,24 @@ actually changes, and only after an in-flight command has settled. The result is
 one-second sync when something changes at the wall panel, and almost no traffic when idle. The logger
 runs at `INFO` and the per-frame hex formatting is compiled out unless you raise it to `DEBUG`, so a
 sealed unit can still be deep-debugged over the air without paying for it the rest of the time.
+
+## Contributing and feedback
+
+This runs reliably on my own FY-25ZDP1C, and I'm open-sourcing it so nobody else has to
+reverse-engineer the bus from scratch. Use it directly, or as a reference for your own build.
+
+The protocol is verified on one model. The other units in the [compatibility](#compatibility) list
+should work too, but I can't test them all — if yours behaves a little differently, that's expected
+and usually a small tweak away (the [`tools/decode.py`](tools/decode.py) helper and the
+[protocol spec](docs/PROTOCOL.md) exist for exactly that).
+
+Issues and pull requests are welcome, especially:
+
+- "works on model X" — or "needed change Y" — reports, so the compatibility list reflects reality
+- extra registers or features from the larger units
+- fixes and improvements
+
+If it saved you some time, a star helps others find it.
 
 ## Credits
 
