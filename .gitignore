@@ -1,0 +1,10 @@
+# Secrets — NEVER commit
+secrets.yaml
+
+# ESPHome build cache & artifacts
+.esphome/
+*.bin
+
+# Python
+__pycache__/
+*.pyc

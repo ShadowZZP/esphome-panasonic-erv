@@ -1,0 +1,219 @@
+# =============================================================================
+# Panasonic ERV (FY-25ZDP1C) — local Home Assistant / HomeKit control via ESPHome
+# An ESP32-S3 fully REPLACES the OEM Wi-Fi module on the CN12 port. No Panasonic cloud.
+#
+# This is a ready-to-flash example. To use it:
+#   1. cp secrets.yaml.example secrets.yaml   (then fill in your Wi-Fi + keys)
+#   2. esphome run panasonic-erv.yaml --device /dev/ttyACM0     # first flash over USB
+#   3. esphome run panasonic-erv.yaml --device <ip-or-name>     # later, over Wi-Fi (OTA)
+#
+# Protocol:  docs/PROTOCOL.md      Wiring & power:  docs/WIRING.md
+# =============================================================================
+
+substitutions:
+  name: panasonic-erv
+  friendly_name: "Panasonic ERV"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: esp32-s3-devkitc-1        # default framework = ESP-IDF; this component is IDF-safe
+
+# --- The driver. Cloned from this repo when you build. ------------------------
+# If you DON'T want to clone the repo, delete this whole block and use instead:
+#   external_components:
+#     - source: github://shadowzzp/esphome-panasonic-erv@main
+#       components: [panasonic_erv]
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [panasonic_erv]
+
+logger:
+  level: INFO                      # STATUS/CMD/WARN stay visible; per-frame hex is compiled out
+  hardware_uart: USB_SERIAL_JTAG   # ESP32-S3 native USB (/dev/ttyACM0): flash + logs on one port
+  # Deep-debug a sealed unit: set level back to DEBUG and OTA — raw RX/TX hex returns, no case opening.
+
+api:
+  encryption:
+    key: !secret panasonic_erv_api_key   # HA auto-discovers over the native API; paste this key once
+
+ota:
+  - platform: esphome
+    password: !secret panasonic_erv_ota_password
+
+# After repeated boot failures, fall back to an OTA-only recovery mode so a bad firmware can
+# always be fixed over the air — no opening the case for a USB re-flash.
+safe_mode:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    password: !secret fallback_ap_password   # device serves a fallback AP if Wi-Fi drops
+
+captive_portal:
+
+uart:
+  id: erv_uart
+  rx_pin: GPIO18                   # <- main-board TX (CN12 line A, 3.3V)
+  tx_pin: GPIO17                   # -> main-board RX (CN12 line B)
+  baud_rate: 9600
+  data_bits: 8
+  parity: NONE
+  stop_bits: 1
+  rx_buffer_size: 512
+
+panasonic_erv:
+  id: erv
+  uart_id: erv_uart
+  tx_enable_at_boot: true          # production: auto register + keepalive on boot (OEM module removed)
+  cksum_base: 0xC0BA               # command checksum base (Σpayload + base); verified from captures
+
+# ============================== CONTROLS =====================================
+# State mirrors the ACTUAL board state (read back from 03 0B status frames), so a change made at
+# the wall panel shows up in HA too. (-1 => unknown until the first status frame arrives.)
+switch:
+  - platform: template
+    name: "Power"
+    icon: mdi:power
+    lambda: |-
+      if (id(erv).power() < 0) return {};
+      return id(erv).power() == 1;
+    turn_on_action:
+      - lambda: "id(erv).send_command(1, -1, -1);"
+    turn_off_action:
+      - lambda: "id(erv).send_command(0, -1, -1);"
+
+  # --- safety / advanced (tucked into HA's config area) ---
+  - platform: template
+    name: "TX Enable"
+    icon: mdi:transmission-tower
+    entity_category: config
+    optimistic: true
+    restore_mode: ALWAYS_ON        # kill-switch: turn OFF to silence the bus (e.g. to reinsert OEM module)
+    turn_on_action:
+      - lambda: "id(erv).set_tx(true);"
+    turn_off_action:
+      - lambda: "id(erv).set_tx(false);"
+  - platform: template
+    name: "Auto Keepalive"
+    icon: mdi:heart-pulse
+    entity_category: config
+    optimistic: true
+    restore_mode: ALWAYS_ON
+    turn_on_action:
+      - lambda: "id(erv).set_auto_keepalive(true);"
+    turn_off_action:
+      - lambda: "id(erv).set_auto_keepalive(false);"
+
+# Optimistic = instant UI feedback on tap; the interval below pushes the BOARD's real state back
+# (e.g. a wall-panel change) but ONLY when it differs, so idle costs zero API traffic.
+select:
+  - platform: template
+    name: "Mode"
+    id: mode_select
+    icon: mdi:hvac
+    optimistic: true
+    options: ["热交换", "内循环", "外循环"]    # heat-exchange / recirculate / exhaust
+    set_action:
+      - lambda: |-
+          int m = 0;                    // 热交换 heat-exchange
+          if (x == "内循环") m = 2;     // recirculate
+          else if (x == "外循环") m = 5; // exhaust
+          id(erv).send_command(-1, m, -1);
+  - platform: template
+    name: "Fan"
+    id: fan_select
+    icon: mdi:fan
+    optimistic: true
+    options: ["1", "2", "3"]
+    set_action:
+      - lambda: "id(erv).send_command(-1, -1, atoi(x.c_str()));"
+
+# State sync, the efficient way: check the board state locally every 1s, but only emit to HA
+# (and onward to HomeKit) when it ACTUALLY changed AND any in-flight command has settled. Result:
+# ~1s sync after a wall-panel change, no flicker on your own taps, zero idle network chatter.
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (!id(erv).sync_settled())
+            return;
+          int m = id(erv).mode();
+          const char *ms = m == 0 ? "热交换" : m == 2 ? "内循环" : m == 5 ? "外循环" : "";
+          if (ms[0] != '\0' && id(mode_select).state != ms)
+            id(mode_select).publish_state(ms);
+          int f = id(erv).fan();
+          if (f >= 1 && f <= 3) {
+            char fs[2] = {(char) ('0' + f), '\0'};
+            if (id(fan_select).state != fs)
+              id(fan_select).publish_state(fs);
+          }
+
+# ============================ DIAGNOSTICS ====================================
+button:
+  - platform: restart            # remote reboot (no need to open the case)
+    name: "Restart"
+    entity_category: diagnostic
+  - platform: safe_mode          # reboot straight into OTA-only recovery mode
+    name: "Safe Mode (OTA recovery)"
+    entity_category: diagnostic
+  - platform: template
+    name: "Send Registration"    # replay the boot handshake if the board ever drops the module
+    entity_category: diagnostic
+    on_press:
+      - lambda: "id(erv).send_registration();"
+  - platform: template
+    name: "Send Poll"
+    entity_category: diagnostic
+    on_press:
+      - lambda: "id(erv).send_poll();"
+
+text:
+  - platform: template
+    name: "Raw TX (hex)"         # inject an arbitrary frame for bench/protocol work
+    entity_category: config
+    mode: text
+    optimistic: true
+    min_length: 0
+    max_length: 255
+    set_action:
+      - lambda: "id(erv).inject_hex(x);"
+
+number:
+  - platform: template
+    name: "Cksum Base"           # live-tune the checksum base if a firmware variant differs
+    entity_category: config
+    optimistic: true
+    min_value: 0
+    max_value: 65535
+    step: 1
+    mode: box
+    set_action:
+      - lambda: "id(erv).set_cksum_base((uint16_t) x);"
+
+sensor:
+  - platform: wifi_signal        # remote health: spot a weak link before it drops
+    name: "WiFi Signal"
+    entity_category: diagnostic
+    update_interval: 60s
+  - platform: uptime
+    name: "Uptime"
+    entity_category: diagnostic
+    update_interval: 60s
+  - platform: template
+    name: "RX frames"            # bus-liveness counter (status frames received)
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    lambda: "return id(erv).rx_count();"
+    update_interval: 60s
+  - platform: template
+    name: "TX frames"
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    lambda: "return id(erv).tx_count();"
+    update_interval: 60s

@@ -1,0 +1,56 @@
+# Panasonic ERV — a HomeKit-friendly Fan that wraps the local ESPHome controls.
+#
+# The ESPHome device exposes three primitives:
+#   switch.panasonic_erv_power           on / off
+#   select.panasonic_erv_fan             1 / 2 / 3
+#   select.panasonic_erv_mode            热交换 / 内循环 / 外循环   (heat-exchange / recirculate / exhaust)
+# This template fan folds them into one entity. HomeKit ("HASS Bridge") auto-includes the `fan`
+# domain, so it shows up in Apple Home as a fan with on/off, speed, and mode presets, two-way synced.
+#
+# Install:
+#   1. Copy this file to  <config>/packages/panasonic_erv.yaml
+#      The filename MUST use underscores, not hyphens — HA silently ignores `*-*.yaml` package files.
+#   2. In configuration.yaml:
+#          homeassistant:
+#            packages: !include_dir_named packages
+#   3. Reload with the `template.reload` action (no full restart needed).
+#
+# Entity ids assume the ESPHome device is named "panasonic-erv". Adjust if you renamed it.
+
+template:
+  - fan:
+      - name: "Panasonic ERV"
+        unique_id: panasonic_erv_fan
+        state: "{{ states('switch.panasonic_erv_power') }}"
+        percentage: >-
+          {% if is_state('switch.panasonic_erv_power','on') %}
+          {{ {'1':33,'2':67,'3':100}.get(states('select.panasonic_erv_fan'),0) }}
+          {% else %}0{% endif %}
+        speed_count: 3
+        preset_mode: "{{ states('select.panasonic_erv_mode') }}"
+        preset_modes:
+          - "热交换"
+          - "内循环"
+          - "外循环"
+        turn_on:
+          - action: switch.turn_on
+            target: { entity_id: switch.panasonic_erv_power }
+        turn_off:
+          - action: switch.turn_off
+            target: { entity_id: switch.panasonic_erv_power }
+        set_percentage:
+          - if: "{{ percentage | int == 0 }}"
+            then:
+              - action: switch.turn_off
+                target: { entity_id: switch.panasonic_erv_power }
+            else:
+              - action: select.select_option
+                target: { entity_id: select.panasonic_erv_fan }
+                data:
+                  option: "{% if percentage | int <= 33 %}1{% elif percentage | int <= 67 %}2{% else %}3{% endif %}"
+              - action: switch.turn_on
+                target: { entity_id: switch.panasonic_erv_power }
+        set_preset_mode:
+          - action: select.select_option
+            target: { entity_id: select.panasonic_erv_mode }
+            data: { option: "{{ preset_mode }}" }
