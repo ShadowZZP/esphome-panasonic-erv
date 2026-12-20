@@ -147,12 +147,12 @@ interval:
             return;
           int m = id(erv).mode();
           const char *ms = m == 0 ? "热交换" : m == 2 ? "内循环" : m == 5 ? "外循环" : "";
-          if (ms[0] != '\0' && id(mode_select).state != ms)
+          if (ms[0] != '\0' && id(mode_select).current_option() != ms)
             id(mode_select).publish_state(ms);
           int f = id(erv).fan();
           if (f >= 1 && f <= 3) {
             char fs[2] = {(char) ('0' + f), '\0'};
-            if (id(fan_select).state != fs)
+            if (id(fan_select).current_option() != fs)
               id(fan_select).publish_state(fs);
           }
 
