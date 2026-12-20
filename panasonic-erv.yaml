@@ -80,6 +80,8 @@ switch:
   - platform: template
     name: "Power"
     icon: mdi:power
+    # Wait for the board's first status. Restoring OFF would run turn_off_action on every boot.
+    restore_mode: DISABLED
     lambda: |-
       if (id(erv).power() < 0) return {};
       return id(erv).power() == 1;
