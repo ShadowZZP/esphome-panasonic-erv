@@ -226,8 +226,8 @@ void PanasonicErv::transmit_command_(int run, int mode, int fan) {
 }
 
 // Checksum (b5,b6) = (cksum_base_ + Σ payload) & 0xFFFF, little-endian. base=0xC0BA was verified
-// consistent across 3 real captured commands — it is DETERMINISTIC and content-derived. (The
-// per-boot-random b5,b6 is the MAIN BOARD's own status seq, which we only read and ignore.)
+// consistent across 3 captured commands. FY-25ZDP1C status reports fit base 0xC0BB
+// (see PROTOCOL.md §5); the component does not enforce that on incoming frames.
 // Live-tunable via the "Cksum Base" number if a firmware variant ever differs.
 uint16_t PanasonicErv::cksum16_(const std::vector<uint8_t> &pl) {
   uint16_t s = cksum_base_;

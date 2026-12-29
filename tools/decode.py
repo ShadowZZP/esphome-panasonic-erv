@@ -16,7 +16,8 @@ Examples:
 """
 import sys
 
-CKSUM_BASE = 0xC0BA
+FRAME_BASE = 0xC0AD
+CKSUM_BASE = FRAME_BASE + 0x02 + 0x0B  # command base (0xC0BA)
 
 # 58-byte command payload template; 0xFF means "leave this field unchanged".
 # RUN/MODE/FAN live at offsets [4]/[5]/[6].
@@ -33,10 +34,17 @@ OPOBJ = {
     (0xEE, 0x03): "net-time", (0xED, 0x03): "hello",
 }
 
+# FY-25ZDP1C captures only. The four length bytes are part of the payload
+# but not included in the data length. No complete ack or net-time reference yet.
+DATA_LENGTHS = {
+    (0x03, 0x0B): 54, (0x02, 0x0B): 54, (0x01, 0x0B): 0,
+    (0x04, 0x0B): 0, (0xEC, 0x03): 2, (0xED, 0x03): 0,
+}
 
-def cksum(payload):
-    """Command checksum: (sum(payload) + base) & 0xFFFF, little-endian as (b5, b6)."""
-    return (sum(payload) + CKSUM_BASE) & 0xFFFF
+
+def cksum(payload, base=CKSUM_BASE):
+    """Sum the full payload, including its length prefix. Default to a command."""
+    return (sum(payload) + base) & 0xFFFF
 
 
 def build(run, mode, fan):
@@ -59,11 +67,16 @@ def decode(b):
         run, mode, fan = b[12], b[13], b[14]
         run_s = {0: "off", 1: "on"}.get(run, "?")
         lines.append(f"  RUN={run} ({run_s})  MODE={mode} ({MODE.get(mode, '?')})  FAN={fan}")
-    if (op, obj) == (0x02, 0x0B):
-        ck = cksum(b[8:])
-        ok = (ck & 0xFF) == b5 and (ck >> 8) == b6
-        lines.append(f"  checksum (Σpayload+0x{CKSUM_BASE:04X}) = {ck & 0xFF:02X} {ck >> 8:02X}"
-                     f"  ->  {'OK' if ok else 'MISMATCH'}")
+    size = DATA_LENGTHS.get((op, obj))
+    if size is not None:
+        if len(b) != 12 + size or b[8:12] != size.to_bytes(4, "little"):
+            lines.append(f"  checksum not checked: expected {12 + size} bytes and data length {size}")
+        else:
+            base = FRAME_BASE + op + obj
+            ck = cksum(b[8:], base)
+            ok = ck == int.from_bytes(b[4:6], "little")
+            lines.append(f"  checksum (Σpayload+0x{base:04X}) = {ck & 0xFF:02X} {ck >> 8:02X}"
+                         f"  ->  {'OK' if ok else 'MISMATCH'}")
     return "\n".join(lines)
 
 

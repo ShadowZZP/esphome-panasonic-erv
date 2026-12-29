@@ -271,8 +271,8 @@ analyzer. The short version:
    showed 9600 8N1 traffic framed by `A5 A5 5A 5A`.
 3. **Map the fields.** Pressing power / mode / fan on the wall panel and watching which bytes changed
    pinned down RUN, MODE and FAN inside the `36 00 00 00 …` payload.
-4. **Crack the checksum.** Each command carries a 16-bit `b5 b6` field. Part of it looked random per
-   boot — a red herring, that turned out to be the board's own status sequence. The *command*
+4. **Crack the checksum.** The board's status bytes `b5 b6` looked random across boots, but later
+   captures also fit a [payload checksum](docs/PROTOCOL.md#5-the-b5-b6-checksum). The *command*
    checksum was deterministic: `(Σ payload + 0xC0BA) & 0xFFFF`, consistent across three captured
    commands. Synthesizing a power-on command with that checksum and sending it made the unit
    physically start — the moment it all came together.
