@@ -39,12 +39,14 @@ class PanasonicErv : public Component, public uart::UARTDevice {
   // True once any in-flight command has settled (debounce done + board had time to echo it back).
   // The HA state-push interval gates on this so it never reverts the optimistic UI mid-command.
   bool sync_settled() const { return !pend_ && (millis() - last_cmd_ms_) > 2500; }
+  bool status_recent() const { return have_status_ && millis() - received_status_ms_ < STATUS_TIMEOUT_MS; }
   uint32_t rx_count() const { return rx_count_; }
   uint32_t tx_count() const { return tx_count_; }
   std::string last_rx() const { return last_rx_; }
   std::string last_tx() const { return last_tx_; }
 
  protected:
+  static constexpr uint32_t STATUS_TIMEOUT_MS = 10000;
   void emit_frame_();
   void parse_(const std::vector<uint8_t> &f);
   void transmit_command_(int run, int mode, int fan);  // build + send the 66 B command NOW
@@ -64,7 +66,9 @@ class PanasonicErv : public Component, public uart::UARTDevice {
   uint32_t last_byte_ms_{0};
   uint32_t t_poll_{0};
   uint32_t t_a4_{0};
-  uint32_t last_status_ms_{0};  // last 03 0B status RX; watchdog re-registers if it dries up
+  uint32_t last_status_ms_{0};  // watchdog only: also seeded on registration
+  uint32_t received_status_ms_{0};
+  bool have_status_{false};
   bool registered_{false};
 
   // command coalescing/debounce (protects the bus+panel from HomeKit/HA slider floods)

@@ -200,6 +200,7 @@ HomeKit Bridge 暴露为带开关、三档风速、模式预设的风扇,双向�
 | `button.panasonic_erv_restart` / `…_safe_mode_ota_recovery` / `…_send_poll` | button(诊断) | 远程恢复 |
 | `text.panasonic_erv_raw_tx_hex` | text(config) | 注入任意帧,做协议实验 |
 | `number.panasonic_erv_cksum_base` | number(config) | 为协议变体实时微调校验基值 |
+| `binary_sensor.panasonic_erv_cn12_status` | 连接状态(诊断) | 最近 10 秒内收到过完整主板状态帧 |
 | `sensor.panasonic_erv_*` | sensor(诊断) | Wi-Fi 信号、运行时长、收发帧计数 |
 
 ## 配置
@@ -216,6 +217,12 @@ panasonic_erv:
 安全状态。
 
 ## 排错
+
+**RX 帧数在增加，但 CN12 Status 显示断开。** RX 统计分帧器输出的所有数据，包括噪声和 Hello 帧。
+示例启动时显示断开。只有收到完整的 66 字节 `03 0B` 状态帧，且前导码正确、长度字段为
+`36 00 00 00`、RUN 为 0 或 1，才会更新回读并显示连接。待机也算在线，模式和档位允许机型差异。
+连续 10 秒未收到状态帧就显示断开，下一帧有效状态可恢复。单独注册不会使它上线。
+只监听时仍可能收到状态，请另行检查 *TX Enable* 和 *Auto Keepalive*。
 
 **面板报 `F02`**:主板没看到已注册的模块。检查 `tx_enable_at_boot` 是否为 `true`(或把 *TX Enable* 打开)、
 原厂模块是否已拔、TX/RX 是否接反。按一下 *Send Registration*。

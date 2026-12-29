@@ -212,6 +212,7 @@ silently ignores package files whose names contain a hyphen.
 | `button.panasonic_erv_restart` / `…_safe_mode_ota_recovery` / `…_send_poll` | button (diag) | remote recovery |
 | `text.panasonic_erv_raw_tx_hex` | text (config) | inject an arbitrary frame for protocol work |
 | `number.panasonic_erv_cksum_base` | number (config) | live-tune the checksum base for variants |
+| `binary_sensor.panasonic_erv_cn12_status` | connectivity (diag) | complete board status received in the last 10 seconds |
 | `sensor.panasonic_erv_*` | sensor (diag) | Wi-Fi signal, uptime, RX/TX frame counters |
 
 ## Configuration
@@ -228,6 +229,13 @@ panasonic_erv:
 the safe state while an OEM module is still plugged in and you are sniffing the bus.
 
 ## Troubleshooting
+
+**The RX counter rises but CN12 Status stays disconnected.** RX counts all framer output,
+including noise and Hello frames. The example starts disconnected. Only a complete 66-byte
+`03 0B` report with the expected preamble, `36 00 00 00` length and RUN 0 or 1 updates readback
+and marks the link connected. Standby counts. Mode and speed are model-specific. After 10 seconds
+without a report, the sensor disconnects until the next one. Registration alone never connects it.
+Listen-only mode can still receive reports, so check *TX Enable* and *Auto Keepalive* separately.
 
 **Panel shows `F02`.** The board is not seeing a registered module. Check that `tx_enable_at_boot` is
 `true` (or toggle *TX Enable* on), the OEM module is removed, and TX/RX are not swapped. Press

@@ -1,0 +1,12 @@
+#pragma once
+namespace esphome {
+namespace setup_priority {
+constexpr float DATA = 0;
+}
+struct Component {
+  virtual void setup() {}
+  virtual void loop() {}
+  virtual void dump_config() {}
+  virtual float get_setup_priority() const { return 0; }
+};
+}  // namespace esphome
