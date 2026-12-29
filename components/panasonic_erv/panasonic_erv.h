@@ -10,7 +10,7 @@ namespace esphome {
 namespace panasonic_erv {
 
 // Panasonic ERV (FY-25ZDP1C) CN12 private protocol — bring-up / debug component.
-// Frame: A5 A5 5A 5A | b5 b6 (seq/cksum) | op obj | payload...
+// Frame: A5 A5 5A 5A | b5 b6 (see PROTOCOL.md §5) | op obj | payload...
 // See PROTOCOL.md.  v1 is intentionally debug-first: listen-only by default,
 // everything TX-gated, with raw-hex injection so the checksum can be nailed on the bench.
 class PanasonicErv : public Component, public uart::UARTDevice {

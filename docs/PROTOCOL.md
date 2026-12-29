@@ -26,11 +26,11 @@ no level shifter. Wiring: [WIRING.md](WIRING.md).
 
 ```
 A5 A5 5A 5A | b5 b6 | op obj | payload...
-└ preamble ┘ └ seq ┘ └ type ┘
+└ preamble ┘ └ sum ┘ └ type ┘
 ```
 
 - **Preamble** `A5 A5 5A 5A`, fixed, marks the start of every frame.
-- **b5 b6** is a 16-bit little-endian sequence/checksum field (see §5).
+- **b5 b6** is a 16-bit little-endian field (see §5 for the observed checksum).
 - **op obj** is the message type (table below).
 - **payload** length depends on the type. Command and status frames are **66 bytes** total.
 
@@ -45,7 +45,7 @@ A5 A5 5A 5A | b5 b6 | op obj | payload...
 | `05 0B` | board → module | registration (ack) | `02 00 00 00 02 02` |
 | `EC 03` | module → board | periodic module frame | `02 00 00 00 03 03` |
 | `EE 03` | module → board | network time | see §4 |
-| `ED 03` | board → module | hello / "find module" | `9D C1 ED 03 00 00 00 00` |
+| `ED 03` | board → module | hello / "find module" | `00 00 00 00` |
 
 ## 3. State and command fields
 
@@ -85,18 +85,28 @@ display and on-device timers, not control. (This matches Modbus registers `0x001
 
 ## 5. The `b5 b6` checksum
 
-Command frames (`02 0B`) are **66 bytes**, and `b5 b6` is a content checksum:
+On the **FY-25ZDP1C**, both commands and board status reports fit the same additive
+checksum. With zero-based offsets, sum from the opcode through the last byte, excluding
+the preamble and the checksum itself:
 
+```python
+expected = (0xC0AD + sum(frame[6:])) & 0xFFFF
+observed = int.from_bytes(frame[4:6], "little")
 ```
-(b5, b6) little-endian = (Σ payload + 0xC0BA) & 0xFFFF
-```
 
-where the sum runs over the full 58-byte payload (from offset `0x36` to the end of the frame). The
-base `0xC0BA` was recovered by back-solving three captured OEM commands; all three agree, and a
-synthesized power-on command checksummed this way is accepted by the board (RUN flips 0→1, the unit
-physically starts). It is deterministic and content-derived, not a per-session handshake.
+Equivalently, add `0xC0AD + op + obj` to the sum of the entire payload (`frame[8:]`).
+For both 66-byte frames this includes the four length bytes `36 00 00 00` and all 54 data bytes.
 
-The full 66-byte command frame, with an all-`FF` (no-op) payload:
+| Type | Base for the payload sum |
+|------|--------------------------|
+| Command `02 0B` | `0xC0AD + 0x02 + 0x0B = 0xC0BA` |
+| Status `03 0B` | `0xC0AD + 0x03 + 0x0B = 0xC0BB` |
+
+The command base `0xC0BA` was recovered from three captured OEM commands. All three agree.
+The board accepted a synthesized power-on command using this checksum (RUN flipped 0→1
+and the unit physically started).
+
+The full 66-byte command frame, with RUN/MODE/FAN set to `FF`:
 
 ```
 A5 A5 5A 5A [ck_lo ck_hi] 02 0B
@@ -111,13 +121,23 @@ FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
 
 RUN/MODE/FAN sit at payload `[4..6]` (frame bytes 13..15).
 
-Two related fields that look like checksums but are not:
+**Why status checksums can change at startup.** In [two board reports](../tests/test_decode.py)
+from separate ESP boots, RUN/MODE/FAN were identical. The only payload changes were at frame
+offsets 44 (`FF → FD`) and 50 (`A9 → A7`). The sum fell by four and the wire bytes changed
+from `99 E2` to `95 E2`, as predicted. No session counter is needed to explain these captures.
 
-- The **module's** keepalive/registration frames carry **fixed** `b5 b6` constants (poll `B9 C0`,
-  periodic `A4 C1`, registration `BC C0` / `9E..A4 C1`). A replacement just replays them verbatim.
-- The **board's** status frames carry a `b5 b6` that is **random per power-up** (`16 E2`, `14 E2`,
-  `F7 E1`, ...). It is the board's own session sequence; a replacement reads the status and ignores
-  this field entirely.
+The fixed poll, registration announcement, keepalive and hello frames also match. For example,
+`0xC0AD + 0x01 + 0x0B + 0 = 0xC0B9` gives the poll bytes `B9 C0`.
+
+```sh
+python3 tools/decode.py A5 A5 5A 5A B9 C0 01 0B 00 00 00 00
+python3 -m unittest discover -s tests
+```
+
+These checks are **diagnostic only**. [The decoder](../tools/decode.py) still shows fields on a
+mismatch and skips the check for unexpected lengths. We do not have complete reference frames
+for `05 0B` or `EE 03` here. The ESPHome component does not reject reports based on this sum;
+other models may differ.
 
 ## 6. Boot handshake
 
