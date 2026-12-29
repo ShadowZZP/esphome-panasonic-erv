@@ -155,6 +155,13 @@ interval:
           }
 
 # ============================ DIAGNOSTICS ====================================
+binary_sensor:
+  - platform: template
+    name: "CN12 Status"
+    device_class: connectivity
+    entity_category: diagnostic
+    lambda: "return id(erv).status_recent();"
+
 button:
   - platform: restart            # remote reboot (no need to open the case)
     name: "Restart"
@@ -206,7 +213,7 @@ sensor:
     entity_category: diagnostic
     update_interval: 60s
   - platform: template
-    name: "RX frames"            # bus-liveness counter (status frames received)
+    name: "RX frames"            # includes noise and non-status frames
     entity_category: diagnostic
     accuracy_decimals: 0
     lambda: "return id(erv).rx_count();"

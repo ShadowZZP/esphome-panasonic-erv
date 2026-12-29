@@ -69,6 +69,10 @@ void PanasonicErv::loop() {
   if (!rx_.empty() && (millis() - last_byte_ms_) > (FRAME_GAP_MS + 2))
     this->emit_frame_();
 
+  // Expire even in listen-only mode so a full millis() wrap cannot revive stale status.
+  if (have_status_ && !this->status_recent())
+    have_status_ = false;
+
   // ---- command coalescing: fire the settled command once the slider/burst has stopped ----
   if (pend_ && (millis() - pend_ms_) >= CMD_DEBOUNCE_MS)
     this->flush_command_();
@@ -93,7 +97,7 @@ void PanasonicErv::loop() {
     }
     // Watchdog: status normally arrives every ~2s. If it dries up for >10s the board rebooted
     // or dropped us — re-register so we recover even when the ESP itself never restarted.
-    if (registered_ && (now - last_status_ms_) > 10000) {
+    if (registered_ && (now - last_status_ms_) > STATUS_TIMEOUT_MS) {
       ESP_LOGW(TAG, "status timeout %us — re-registering", (unsigned) ((now - last_status_ms_) / 1000));
       registered_ = false;
     }
@@ -121,15 +125,18 @@ void PanasonicErv::emit_frame_() {
 
 // Main-board status frame:  A5 A5 5A 5A b5 b6 03 0B 36 00 00 00 RUN MODE FAN ... (66 B total)
 void PanasonicErv::parse_(const std::vector<uint8_t> &f) {
-  if (f.size() >= 15 && f[0] == 0xA5 && f[1] == 0xA5 && f[2] == 0x5A && f[3] == 0x5A && f[6] == 0x03 &&
-      f[7] == 0x0B && f[8] == 0x36) {
+  // Validate the complete length word and RUN. Modes and speeds vary by model.
+  if (f.size() == 66 && f[0] == 0xA5 && f[1] == 0xA5 && f[2] == 0x5A && f[3] == 0x5A && f[6] == 0x03 &&
+      f[7] == 0x0B && f[8] == 0x36 && f[9] == 0 && f[10] == 0 && f[11] == 0 && f[12] <= 1) {
     const int p = f[12], m = f[13], fn = f[14];
     if (p != power_ || m != mode_ || fn != fan_)  // log only real state transitions
       ESP_LOGI(TAG, "STATUS  power=%d mode=%d fan=%d", p, m, fn);
     power_ = p;
     mode_ = m;
     fan_ = fn;
-    last_status_ms_ = millis();  // feed the re-registration watchdog
+    received_status_ms_ = millis();
+    have_status_ = true;
+    last_status_ms_ = received_status_ms_;  // feed the re-registration watchdog
   }
 }
 
